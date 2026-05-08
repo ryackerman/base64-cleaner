@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Base64 Cleaner — by klyd</title>
+<meta name="description" content="Remove embedded base64 images from files while preserving all other content. 100% browser-based, no upload." />
+<meta name="author" content="klyd" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f7f8fb;
+    --panel: #ffffff;
+    --border: #e5e7eb;
+    --border-strong: #d1d5db;
+    --text: #111827;
+    --text-soft: #4b5563;
+    --text-muted: #9ca3af;
+    --accent: #2563eb;        /* primary blue */
+    --accent-2: #7c3aed;      /* purple */
+    --green: #10b981;
+    --pink: #ec4899;
+    --orange: #f59e0b;
+    --shadow: 0 1px 2px rgba(16,24,40,0.04), 0 4px 12px rgba(16,24,40,0.06);
+    --shadow-lg: 0 8px 32px rgba(16,24,40,0.08);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: 'Inter', system-ui, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(900px 500px at 10% -10%, rgba(37,99,235,0.06), transparent 60%),
+      radial-gradient(800px 500px at 110% 10%, rgba(124,58,237,0.05), transparent 60%),
+      var(--bg);
+    min-height: 100vh;
+  }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 8px; }
+  ::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+  }
+  .panel-strong {
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    box-shadow: var(--shadow-lg);
+  }
+  header {
+    border-bottom: 1px solid var(--border);
+    background: rgba(255,255,255,0.85);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .container { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
+  .header-inner { display: flex; align-items: center; justify-content: space-between; padding: 14px 0; gap: 16px; flex-wrap: wrap; }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-icon {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 700;
+  }
+  .logo h1 { margin: 0; font-size: 16px; letter-spacing: -0.01em; }
+  .logo p { margin: 0; font-size: 11px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+
+  nav { display: flex; gap: 4px; }
+  nav button {
+    background: transparent; border: 1px solid transparent;
+    color: var(--text-soft);
+    padding: 6px 14px; border-radius: 8px;
+    font-size: 13px; cursor: pointer; text-transform: capitalize;
+    transition: all 0.15s; font-family: inherit;
+  }
+  nav button:hover { background: #f3f4f6; color: var(--text); }
+  nav button.active {
+    background: rgba(37,99,235,0.08);
+    color: var(--accent);
+    border-color: rgba(37,99,235,0.25);
+  }
+
+  main { max-width: 1280px; margin: 0 auto; padding: 32px 24px; display: grid; gap: 24px; }
+  .grid-2 { display: grid; grid-template-columns: 2fr 1fr; gap: 24px; }
+  @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  .upload-zone { padding: 40px; text-align: center; transition: all 0.2s; }
+  .upload-zone.drag {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 4px rgba(37,99,235,0.1), var(--shadow);
+    transform: scale(1.005);
+  }
+  .upload-zone .icon { font-size: 44px; margin-bottom: 8px; color: var(--accent); }
+  .upload-zone h2 { margin: 0 0 4px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+  .upload-zone .sub { font-size: 13px; color: var(--text-muted); margin-bottom: 20px; font-family: 'JetBrains Mono', monospace; }
+  .upload-zone .small { margin-top: 16px; font-size: 11px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+
+  .btn {
+    padding: 8px 16px; border-radius: 8px; font-weight: 500;
+    cursor: pointer; border: 1px solid transparent; font-size: 14px;
+    transition: all 0.15s; font-family: inherit;
+  }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+  }
+  .btn-primary:hover:not(:disabled) { background: #1d4ed8; box-shadow: 0 4px 12px rgba(37,99,235,0.25); }
+  .btn-ghost {
+    background: #fff; color: var(--text);
+    border-color: var(--border-strong);
+  }
+  .btn-ghost:hover:not(:disabled) { background: #f9fafb; }
+  .btn-green { color: var(--green); border-color: rgba(16,185,129,0.4); }
+  .btn-green:hover:not(:disabled) { background: rgba(16,185,129,0.05); }
+
+  .btn-row { display: flex; gap: 12px; flex-wrap: wrap; }
+
+  .progress-card { padding: 16px; position: relative; }
+  .progress-meta {
+    display: flex; justify-content: space-between;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px;
+    color: var(--text-soft); margin-bottom: 8px;
+  }
+  .progress-track {
+    height: 8px; border-radius: 999px;
+    background: #f1f5f9;
+    overflow: hidden; position: relative;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    transition: width 0.2s;
+  }
+  .scan-line { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+  .scan-line::before {
+    content: ''; position: absolute; top:0; bottom:0;
+    width: 30%;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.6), transparent);
+    animation: scan 2.5s linear infinite;
+  }
+  @keyframes scan { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+
+  .panel-title {
+    font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--text-soft);
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px;
+  }
+  .panel-title .count { font-family: 'JetBrains Mono', monospace; color: var(--text-muted); font-size: 10px; }
+  .panel-title .clear { font-size: 11px; color: var(--text-muted); cursor: pointer; background: none; border: none; font-family: inherit; }
+  .panel-title .clear:hover { color: var(--pink); }
+
+  .file-list { padding: 16px; }
+  .file-list .empty { text-align: center; color: var(--text-muted); font-size: 13px; padding: 16px; font-family: 'JetBrains Mono', monospace; }
+  .file-row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px; border-radius: 8px;
+    background: #fafafa;
+    border: 1px solid var(--border);
+    margin-bottom: 8px;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .file-row:hover { border-color: var(--accent); background: #fff; }
+  .file-icon {
+    width: 32px; height: 32px; border-radius: 6px;
+    background: linear-gradient(135deg, rgba(37,99,235,0.1), rgba(124,58,237,0.1));
+    color: var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600;
+  }
+  .file-info { flex: 1; min-width: 0; }
+  .file-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-meta {
+    font-size: 11px; color: var(--text-muted);
+    font-family: 'JetBrains Mono', monospace;
+    display: flex; gap: 12px; flex-wrap: wrap; margin-top: 2px;
+  }
+  .file-meta .ok { color: var(--green); }
+  .file-meta .removed { color: var(--accent); }
+  .file-meta .err { color: var(--pink); }
+  .file-list-scroll { max-height: 400px; overflow: auto; padding-right: 4px; }
+  .dl-btn {
+    font-size: 11px; padding: 4px 10px; border-radius: 6px;
+    background: rgba(16,185,129,0.08);
+    border: 1px solid rgba(16,185,129,0.3);
+    color: var(--green); cursor: pointer; font-family: inherit;
+  }
+  .dl-btn:hover { background: rgba(16,185,129,0.15); }
+  .queued { font-size: 10px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .stat-card { padding: 16px; display: flex; flex-direction: column; gap: 4px; }
+  .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+  .stat-value { font-size: 24px; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+  .stat-sub { font-size: 11px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+  .c-blue { color: var(--accent); } .c-purple { color: var(--accent-2); } .c-green { color: var(--green); } .c-orange { color: var(--orange); }
+
+  .logs-panel { padding: 16px; }
+  .logs-panel.full { padding: 20px; }
+  .log-box {
+    background: #0f172a;
+    border-radius: 8px; padding: 12px;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px;
+    border: 1px solid #1e293b;
+    overflow: auto;
+    line-height: 1.6;
+    color: #e2e8f0;
+  }
+  .log-box.compact { height: 192px; }
+  .log-box.full { height: 60vh; }
+  .log-box .time { color: #64748b; }
+  .log-INFO { color: #38bdf8; } .log-FOUND { color: #c084fc; }
+  .log-REMOVED, .log-SAVED { color: #4ade80; } .log-ERROR { color: #f472b6; }
+  .log-text { color: #cbd5e1; }
+  .log-empty { color: #475569; }
+
+  .settings { display: grid; gap: 24px; max-width: 720px; }
+  .settings-section { padding: 24px; }
+  .settings-section h3 { margin: 0 0 16px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-soft); }
+  .mode-opt {
+    display: flex; gap: 12px; align-items: flex-start;
+    padding: 12px; border-radius: 8px;
+    border: 1px solid var(--border);
+    cursor: pointer; transition: all 0.15s;
+    margin-bottom: 8px;
+  }
+  .mode-opt:hover { border-color: var(--border-strong); background: #fafafa; }
+  .mode-opt.active { border-color: var(--accent); background: rgba(37,99,235,0.04); }
+  .mode-opt input { margin-top: 4px; accent-color: var(--accent); }
+  .mode-opt .t { font-size: 14px; font-weight: 500; }
+  .mode-opt .d { font-size: 12px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; margin-top: 2px; }
+
+  .credit {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    background: linear-gradient(135deg, rgba(37,99,235,0.08), rgba(124,58,237,0.08));
+    border: 1px solid rgba(37,99,235,0.2);
+    color: var(--accent); font-size: 12px; font-weight: 500;
+    text-decoration: none; font-family: 'JetBrains Mono', monospace;
+  }
+  .credit:hover { background: linear-gradient(135deg, rgba(37,99,235,0.14), rgba(124,58,237,0.14)); }
+  .credit .by { color: var(--text-muted); }
+
+  footer {
+    text-align: center; font-size: 12px;
+    color: var(--text-muted);
+    padding: 24px 16px;
+    font-family: 'JetBrains Mono', monospace;
+    border-top: 1px solid var(--border);
+    background: #fff;
+  }
+  footer .row { display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; }
+  footer .dot { color: var(--text-muted); }
+
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="container header-inner">
+    <div class="logo">
+      <div class="logo-icon">B</div>
+      <div>
+        <h1>Base64 Cleaner</h1>
+        <p>strip embedded image payloads · preserve content</p>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+      <a href="https://github.com/klyd" target="_blank" rel="noopener" class="credit">
+        <span class="by">made by</span><strong>klyd</strong>
+      </a>
+      <nav id="nav">
+        <button data-page="dashboard" class="active">dashboard</button>
+        <button data-page="settings">settings</button>
+        <button data-page="logs">logs</button>
+      </nav>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- Dashboard -->
+  <div id="page-dashboard">
+    <div class="panel-strong upload-zone" id="dropZone">
+      <div class="icon">⤓</div>
+      <h2>Drop files or folders here</h2>
+      <p class="sub">.txt · .html · .eml · MIME · mixed content</p>
+      <div class="btn-row" style="justify-content:center">
+        <button class="btn btn-primary" id="selectFiles">Select files</button>
+        <button class="btn btn-ghost" id="selectFolder">Select folder</button>
+      </div>
+      <input type="file" id="fileInput" multiple hidden accept=".txt,.html,.htm,.eml,.mht,.mhtml,text/*,message/rfc822" />
+      <input type="file" id="folderInput" hidden webkitdirectory directory multiple />
+      <p class="small">100% local · files never leave your browser</p>
+    </div>
+
+    <div class="panel progress-card hidden" id="progressCard" style="margin-top:24px">
+      <div class="progress-meta"><span>PROCESSING</span><span id="progressLabel">0%</span></div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill" style="width:0%"></div>
+        <div class="scan-line"></div>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-top:24px">
+      <div>
+        <div class="panel file-list">
+          <div class="panel-title">
+            <span>Files (<span id="fileCount">0</span>)</span>
+            <button class="clear" id="clearBtn">clear</button>
+          </div>
+          <div class="file-list-scroll" id="fileListScroll">
+            <div class="empty">No files queued</div>
+          </div>
+        </div>
+        <div class="btn-row" style="margin-top:16px">
+          <button class="btn btn-primary" id="processBtn" disabled>Clean files</button>
+          <button class="btn btn-ghost" id="clearBtn2">Clear</button>
+          <button class="btn btn-ghost btn-green hidden" id="zipBtn">⬇ Download all (ZIP)</button>
+        </div>
+      </div>
+      <div>
+        <div class="stats">
+          <div class="panel stat-card"><span class="stat-label">Files</span><span class="stat-value c-blue" id="stFiles">0</span></div>
+          <div class="panel stat-card"><span class="stat-label">Blobs removed</span><span class="stat-value c-purple" id="stBlobs">0</span></div>
+          <div class="panel stat-card"><span class="stat-label">Size saved</span><span class="stat-value c-green" id="stSaved">—</span><span class="stat-sub" id="stSavedPct"></span></div>
+          <div class="panel stat-card"><span class="stat-label">Total time</span><span class="stat-value c-orange" id="stTime">0ms</span></div>
+        </div>
+        <div class="panel logs-panel" style="margin-top:16px">
+          <div class="panel-title"><span>Live logs</span><span class="count"><span id="logCount">0</span> entries</span></div>
+          <div class="log-box compact" id="logBoxCompact"><div class="log-empty">[ waiting for events ]</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <div id="page-settings" class="hidden">
+    <div class="settings">
+      <div class="panel settings-section">
+        <h3>Replacement mode</h3>
+        <label class="mode-opt active" data-mode="empty">
+          <input type="radio" name="mode" value="empty" checked />
+          <div><div class="t">Empty src</div><div class="d">&lt;img src="data:..."&gt; → &lt;img src=""&gt;</div></div>
+        </label>
+        <label class="mode-opt" data-mode="placeholder">
+          <input type="radio" name="mode" value="placeholder" />
+          <div><div class="t">Placeholder</div><div class="d">Replace payload with [REMOVED_BASE64_IMAGE]</div></div>
+        </label>
+        <label class="mode-opt" data-mode="remove_tag">
+          <input type="radio" name="mode" value="remove_tag" />
+          <div><div class="t">Remove entire &lt;img&gt; tag</div><div class="d">Strip tags whose src is base64</div></div>
+        </label>
+      </div>
+      <div class="panel settings-section">
+        <h3>Notes</h3>
+        <p style="font-size:13px;color:var(--text-soft);line-height:1.6;margin:0">
+          This is the browser-only build. All processing happens locally via the File API + streaming reads.
+          Files are never sent to any server. Large files (multi-GB) are processed in chunks using
+          <code style="font-family:'JetBrains Mono',monospace;color:var(--accent);background:#f1f5f9;padding:1px 6px;border-radius:4px">Blob.slice</code> with a tail buffer to avoid splitting base64 URIs.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Logs -->
+  <div id="page-logs" class="hidden">
+    <div class="panel logs-panel full">
+      <div class="panel-title"><span>Processing logs</span><span class="count"><span id="logCountFull">0</span> entries</span></div>
+      <div class="log-box full" id="logBoxFull"><div class="log-empty">[ waiting for events ]</div></div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="row">
+    <span>v1.0 · streaming engine · UTF-8 preserved · regex detection</span>
+    <span class="dot">·</span>
+    <span>made by <a href="https://github.com/klyd" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">klyd</a></span>
+  </div>
+</footer>
+
+<script>
+'use strict';
+
+const BASE64_IMG_REGEX =
+  /data:image\/(?:png|jpe?g|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=\r\n\s]+?(?=["'\s)<>]|$)/g;
+const IMG_TAG_BASE64_REGEX =
+  /<img\b[^>]*\bsrc\s*=\s*["']data:image\/(?:png|jpe?g|gif|webp|svg\+xml);base64,[^"']*["'][^>]*\/?>/gi;
+
+function cleanString(content, mode) {
+  let count = 0;
+  if (mode === 'remove_tag') {
+    const cleaned = content.replace(IMG_TAG_BASE64_REGEX, () => { count++; return ''; });
+    return { cleaned, count };
+  }
+  const replacement = mode === 'placeholder' ? '[REMOVED_BASE64_IMAGE]' : '';
+  const cleaned = content.replace(BASE64_IMG_REGEX, () => { count++; return replacement; });
+  return { cleaned, count };
+}
+
+async function cleanFileStreaming(file, mode, onProgress) {
+  const CHUNK_SIZE = 4 * 1024 * 1024;
+  const MAX_TAIL = 8 * 1024 * 1024;
+  const total = file.size;
+  let offset = 0;
+  let tail = '';
+  let count = 0;
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+  const outChunks = [];
+  const encoder = new TextEncoder();
+
+  while (offset < total) {
+    const end = Math.min(offset + CHUNK_SIZE, total);
+    const slice = file.slice(offset, end);
+    const buf = await slice.arrayBuffer();
+    const text = decoder.decode(buf, { stream: end < total });
+    const combined = tail + text;
+
+    let processUpTo = combined.length;
+    const searchFrom = Math.max(0, combined.length - MAX_TAIL);
+    const lastDataIdx = combined.lastIndexOf('data:image/');
+    if (lastDataIdx >= searchFrom) processUpTo = lastDataIdx;
+
+    const head = combined.slice(0, processUpTo);
+    tail = combined.slice(processUpTo);
+
+    const { cleaned, count: c } = cleanString(head, mode);
+    count += c;
+    outChunks.push(encoder.encode(cleaned));
+
+    offset = end;
+    if (onProgress) onProgress(offset / total);
+    await new Promise(r => setTimeout(r, 0));
+  }
+
+  const finalText = decoder.decode();
+  const remaining = tail + finalText;
+  const { cleaned, count: c } = cleanString(remaining, mode);
+  count += c;
+  outChunks.push(encoder.encode(cleaned));
+
+  const blob = new Blob(outChunks, { type: file.type || 'text/plain' });
+  return { blob, count };
+}
+
+function cleanedFilename(name) {
+  const dot = name.lastIndexOf('.');
+  if (dot < 0) return name + '_cleaned';
+  return name.slice(0, dot) + '_cleaned' + name.slice(dot);
+}
+
+function fmtBytes(b) {
+  if (b == null) return '—';
+  if (b < 1024) return b + ' B';
+  if (b < 1024**2) return (b/1024).toFixed(1) + ' KB';
+  if (b < 1024**3) return (b/1024**2).toFixed(1) + ' MB';
+  return (b/1024**3).toFixed(2) + ' GB';
+}
+
+let files = [];
+let results = [];
+let mode = 'empty';
+let processing = false;
+const logs = [];
+
+function log(level, msg) {
+  const entry = { level, msg, t: Date.now() };
+  logs.push(entry);
+  if (logs.length > 1000) logs.shift();
+  renderLogs();
+}
+function renderLogs() {
+  const compact = document.getElementById('logBoxCompact');
+  const full = document.getElementById('logBoxFull');
+  document.getElementById('logCount').textContent = logs.length;
+  document.getElementById('logCountFull').textContent = logs.length;
+  const fmt = l => {
+    const time = new Date(l.t).toLocaleTimeString();
+    return `<div><span class="time">${time}</span> <span class="log-${l.level}">[${l.level}]</span> <span class="log-text">${escapeHtml(l.msg)}</span></div>`;
+  };
+  const html = logs.map(fmt).join('');
+  const recent = logs.slice(-12).map(fmt).join('');
+  compact.innerHTML = recent || '<div class="log-empty">[ waiting for events ]</div>';
+  full.innerHTML = html || '<div class="log-empty">[ waiting for events ]</div>';
+  compact.scrollTop = compact.scrollHeight;
+  full.scrollTop = full.scrollHeight;
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+document.querySelectorAll('#nav button').forEach(b => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('#nav button').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    const p = b.dataset.page;
+    document.getElementById('page-dashboard').classList.toggle('hidden', p !== 'dashboard');
+    document.getElementById('page-settings').classList.toggle('hidden', p !== 'settings');
+    document.getElementById('page-logs').classList.toggle('hidden', p !== 'logs');
+  });
+});
+
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const folderInput = document.getElementById('folderInput');
+
+document.getElementById('selectFiles').onclick = () => fileInput.click();
+document.getElementById('selectFolder').onclick = () => folderInput.click();
+fileInput.onchange = e => addFiles(e.target.files);
+folderInput.onchange = e => addFiles(e.target.files);
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag'));
+dropZone.addEventListener('drop', async e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag');
+  if (processing) return;
+  const items = e.dataTransfer.items;
+  if (items && items.length && items[0].webkitGetAsEntry) {
+    const all = [];
+    const traverse = (entry, path = '') => new Promise(resolve => {
+      if (entry.isFile) {
+        entry.file(file => {
+          try { Object.defineProperty(file, 'webkitRelativePath', { value: path + file.name }); } catch {}
+          all.push(file); resolve();
+        });
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        const readAll = () => reader.readEntries(async entries => {
+          if (!entries.length) return resolve();
+          for (const ent of entries) await traverse(ent, path + entry.name + '/');
+          readAll();
+        });
+        readAll();
+      } else resolve();
+    });
+    await Promise.all(Array.from(items).map(it => {
+      const ent = it.webkitGetAsEntry && it.webkitGetAsEntry();
+      return ent ? traverse(ent) : Promise.resolve();
+    }));
+    addFiles(all);
+  } else {
+    addFiles(e.dataTransfer.files);
+  }
+});
+
+function addFiles(list) {
+  for (const f of list) {
+    files.push({ file: f, name: f.webkitRelativePath || f.name, size: f.size });
+  }
+  log('INFO', `Queued ${list.length} file(s) — total: ${files.length}`);
+  render();
+}
+
+function render() {
+  document.getElementById('fileCount').textContent = files.length;
+  document.getElementById('processBtn').disabled = !files.length || processing;
+  document.getElementById('zipBtn').classList.toggle('hidden', results.length === 0);
+
+  const scroll = document.getElementById('fileListScroll');
+  if (!files.length && !results.length) {
+    scroll.innerHTML = '<div class="empty">No files queued</div>';
+  } else {
+    const byName = new Map(results.map(r => [r.name, r]));
+    scroll.innerHTML = files.map(f => {
+      const r = byName.get(f.name);
+      const ext = f.name.split('.').pop().slice(0,4);
+      let meta = `<span>${fmtBytes(f.size)}</span>`;
+      let action = '<span class="queued">queued</span>';
+      if (r && !r.error) {
+        meta += ` <span class="ok">→ ${fmtBytes(r.cleanedSize)}</span> <span class="removed">${r.removed} removed</span> <span>${r.ms}ms</span>`;
+        action = `<button class="dl-btn" data-dl="${escapeHtml(r.name)}">⬇</button>`;
+      } else if (r && r.error) {
+        meta += ` <span class="err">${escapeHtml(r.error)}</span>`;
+        action = '';
+      }
+      return `<div class="file-row">
+        <div class="file-icon">${ext}</div>
+        <div class="file-info">
+          <div class="file-name">${escapeHtml(f.name)}</div>
+          <div class="file-meta">${meta}</div>
+        </div>
+        ${action}
+      </div>`;
+    }).join('');
+    scroll.querySelectorAll('[data-dl]').forEach(btn => {
+      btn.onclick = () => downloadOne(btn.dataset.dl);
+    });
+  }
+
+  const totals = results.reduce((a,r) => {
+    if (r.error) return a;
+    a.original += r.originalSize; a.cleaned += r.cleanedSize;
+    a.removed += r.removed; a.ms += r.ms; a.files++;
+    return a;
+  }, { original:0, cleaned:0, removed:0, ms:0, files:0 });
+  const saved = totals.original - totals.cleaned;
+  const pct = totals.original ? Math.round((saved/totals.original)*100) : 0;
+  document.getElementById('stFiles').textContent = totals.files;
+  document.getElementById('stBlobs').textContent = totals.removed;
+  document.getElementById('stSaved').textContent = totals.files ? fmtBytes(saved) : '—';
+  document.getElementById('stSavedPct').textContent = totals.files ? pct + '%' : '';
+  document.getElementById('stTime').textContent = totals.ms + 'ms';
+}
+
+document.querySelectorAll('input[name="mode"]').forEach(r => {
+  r.onchange = () => {
+    mode = r.value;
+    document.querySelectorAll('.mode-opt').forEach(o => o.classList.toggle('active', o.dataset.mode === mode));
+    log('INFO', `Mode set to: ${mode}`);
+  };
+});
+
+document.getElementById('clearBtn').onclick = clearAll;
+document.getElementById('clearBtn2').onclick = clearAll;
+function clearAll() {
+  if (processing) return;
+  files = []; results = [];
+  document.getElementById('progressCard').classList.add('hidden');
+  log('INFO', 'Cleared queue');
+  render();
+}
+
+document.getElementById('processBtn').onclick = async () => {
+  if (!files.length || processing) return;
+  processing = true;
+  results = [];
+  const card = document.getElementById('progressCard');
+  card.classList.remove('hidden');
+  const fill = document.getElementById('progressFill');
+  const lbl = document.getElementById('progressLabel');
+  fill.style.width = '0%'; lbl.textContent = '0%';
+  render();
+
+  const totalSize = files.reduce((s,f) => s + f.size, 0);
+  let processedSize = 0;
+
+  for (const f of files) {
+    log('INFO', `Processing file: ${f.name} (${fmtBytes(f.size)})`);
+    const start = performance.now();
+    let attempt = 0; let res = null;
+    while (attempt < 3) {
+      try {
+        res = await cleanFileStreaming(f.file, mode, frac => {
+          const overall = (processedSize + frac * f.size) / totalSize;
+          const pct = Math.round(overall * 100);
+          fill.style.width = pct + '%';
+          lbl.textContent = pct + '%';
+        });
+        break;
+      } catch (err) {
+        attempt++;
+        log('ERROR', `Attempt ${attempt} failed for ${f.name}: ${err.message}`);
+        if (attempt >= 3) {
+          results.push({ name: f.name, error: err.message });
+          break;
+        }
+      }
+    }
+    if (res) {
+      const ms = Math.round(performance.now() - start);
+      log('FOUND', `${res.count} base64 blobs in ${f.name}`);
+      log('REMOVED', `${res.count} blobs from ${f.name}`);
+      const cleanedName = cleanedFilename(f.name);
+      log('SAVED', cleanedName);
+      results.push({
+        name: f.name, cleanedName, blob: res.blob,
+        originalSize: f.size, cleanedSize: res.blob.size,
+        removed: res.count, ms
+      });
+    }
+    processedSize += f.size;
+    render();
+  }
+  fill.style.width = '100%'; lbl.textContent = '100%';
+  processing = false;
+  log('INFO', `Done — ${results.filter(r => !r.error).length}/${results.length} files cleaned`);
+  render();
+};
+
+function downloadOne(originalName) {
+  const r = results.find(x => x.name === originalName);
+  if (!r || !r.blob) return;
+  const url = URL.createObjectURL(r.blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = r.cleanedName.split('/').pop();
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+document.getElementById('zipBtn').onclick = async () => {
+  if (!results.length) return;
+  log('INFO', 'Building ZIP archive…');
+  const zip = new JSZip();
+  for (const r of results) {
+    if (r.error || !r.blob) continue;
+    zip.file(r.cleanedName, r.blob);
+  }
+  const blob = await zip.generateAsync({ type: 'blob' }, meta => {
+    document.getElementById('progressFill').style.width = meta.percent + '%';
+    document.getElementById('progressLabel').textContent = 'ZIP ' + Math.round(meta.percent) + '%';
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `cleaned_${Date.now()}.zip`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  log('SAVED', `cleaned_${Date.now()}.zip`);
+};
+
+log('INFO', 'Base64 Cleaner ready — browser-only mode');
+render();
+</script>
+</body>
+</html>
